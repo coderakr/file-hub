@@ -27,14 +27,15 @@ export function UploadDialog() {
             <p>
               or <em>browse files</em> to find something good
             </p>
-            <small>Any file type · Up to 1 GB per file</small>
+            <small>Any file type · 100 MB total storage per account</small>
           </button>
           <div className="upload-modal-footer">
             <ShieldCheck size={16} />
             <span>Private by default. Share only when you’re ready.</span>
           </div>
           <p className="quota-caption">
-            {formatBytes(quota - used)} available in your workspace.
+            {formatBytes(Math.max(0, quota - used))} available in your
+            workspace.
           </p>
         </ModalShell>
       )}{" "}

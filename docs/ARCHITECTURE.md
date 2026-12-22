@@ -69,3 +69,11 @@ Add a visual section in `components/` and use the workspace context for shared s
 Add an API operation as an explicit route adapter, reuse `apiRoute` or `authenticatedRoute`, and put data/storage logic in a handler or service. Return DTOs rather than raw secrets or storage keys. Do not send file bodies through a Vercel route.
 
 The initial schema is idempotent. Future schema changes should use new versioned migrations and an updated migration runner; do not delete production tables to accommodate a refactor.
+
+## Upload access and quotas
+
+`lib/storage-policy.ts` defines the 100 MiB account cap. The user DTO and server quota checks clamp old database values to this cap, while preserving smaller quotas. Registration stores the current limit; `db/002-storage-quota.sql` also persists it for existing accounts. Existing files are never deleted by this migration.
+
+`services/uploads.ts` rejects guests before starting, signing, or completing an upload. Quota checks include trash and all reservations and run under an owner row lock. Signing and completion recheck usage so reservations from an older deployment cannot bypass a reduced quota. Cancellation remains available to release existing reservations.
+
+Guest initialization creates no sample storage objects. The sample generator lives under `tests/fixtures/` and is used only by integration tests. All UI upload entry points route guests to sign-in, while server authorization remains the source of truth.

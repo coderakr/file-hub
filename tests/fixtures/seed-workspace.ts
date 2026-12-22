@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { categoryOf } from "../types";
-import { logActivity } from "./activity";
-import { query } from "./db";
-import { putObject } from "./storage";
+import { categoryOf } from "../../lib/types";
+import { logActivity } from "../../lib/server/activity";
+import { query } from "../../lib/server/db";
+import { putObject } from "../../lib/server/storage";
 
 function pdf(title: string, subtitle: string) {
   const stream = `BT /F1 28 Tf 60 730 Td (${title}) Tj /F1 12 Tf 0 -40 Td (${subtitle}) Tj 0 -30 Td (Created with Filehub. Your ideas, in one place.) Tj ET`;

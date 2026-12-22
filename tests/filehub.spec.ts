@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createdUsers, cleanupTestUsers } from "./helpers";
+import { seedWorkspace } from "./fixtures/seed-workspace";
 const stamp = Date.now();
 const password = "Filehub-test-password-42!";
 test.afterAll(cleanupTestUsers);
@@ -18,7 +19,65 @@ test("workspace, multipart storage, authentication, permissions, and mobile navi
   const workspace = await (await owner.get("/api/workspace")).json();
   createdUsers.push(workspace.user.id);
   expect(workspace.storage).toBe("s3");
-  expect(workspace.files).toHaveLength(8);
+  expect(workspace.files).toHaveLength(0);
+  expect(workspace.used).toBe(0);
+  const uploadRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/uploads"))
+      uploadRequests.push(request.url());
+  });
+  await page.getByRole("button", { name: "Upload files", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Welcome back." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "guest.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("blocked"),
+  });
+  await expect(
+    page.getByRole("heading", { name: "Welcome back." }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  const droppedFiles = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(["blocked"], "guest-drop.txt", { type: "text/plain" }),
+    );
+    return transfer;
+  });
+  await page
+    .locator(".app-shell")
+    .dispatchEvent("drop", { dataTransfer: droppedFiles });
+  await expect(
+    page.getByRole("heading", { name: "Welcome back." }),
+  ).toBeVisible();
+  expect(uploadRequests).toEqual([]);
+  // Register from the upload sign-in prompt; preserve the guest workspace identity.
+  await page
+    .getByRole("button", { name: "Create account", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Your name" })
+    .fill("Integration Owner");
+  await page
+    .getByRole("textbox", { name: "Email address" })
+    .fill(`owner-${stamp}@filehub.test`);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Create my account" }).click();
+  await expect(
+    page.getByText("Welcome home. Your account is ready."),
+  ).toBeVisible({ timeout: 20000 });
+  const registeredWorkspace = await (await owner.get("/api/workspace")).json();
+  expect(registeredWorkspace.user.id).toBe(workspace.user.id);
+  expect(registeredWorkspace.user.guest).toBe(false);
+  expect(registeredWorkspace.user.quota).toBe(100 * 1024 ** 2);
+  // Sample files are test fixtures only; opening a guest session writes no objects.
+  await seedWorkspace(workspace.user.id);
+  await page.reload();
+  await expect(page.locator("tbody tr")).toHaveCount(8);
+
   await page
     .getByRole("button", { name: "New folder", exact: true })
     .first()
@@ -91,7 +150,7 @@ test("workspace, multipart storage, authentication, permissions, and mobile navi
   });
   expect(directParts).toEqual([1, 2]);
   expect(Math.max(...apiBodySizes)).toBeLessThan(16_000);
-  let updated = await (await owner.get("/api/workspace")).json();
+  const updated = await (await owner.get("/api/workspace")).json();
   const file = updated.files.find(
     (f: { name: string }) => f.name === "multipart-test.txt",
   );
@@ -111,24 +170,6 @@ test("workspace, multipart storage, authentication, permissions, and mobile navi
   expect(await publicDownload.body()).toEqual(content);
   await owner.delete(`/api/files/${file.id}/share`);
   expect((await noAuth.get(shared.url)).status()).toBe(404);
-  // The UI upgrades the existing guest in place, preserving their files.
-  await page.getByRole("button", { name: "Open account" }).click();
-  await page.getByRole("button", { name: /Create your account/ }).click();
-  await page
-    .getByRole("textbox", { name: "Your name" })
-    .fill("Integration Owner");
-  await page
-    .getByRole("textbox", { name: "Email address" })
-    .fill(`owner-${stamp}@filehub.test`);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Create my account" }).click();
-  await expect(
-    page.getByText("Welcome home. Your account is ready."),
-  ).toBeVisible({ timeout: 20000 });
-  updated = await (await owner.get("/api/workspace")).json();
-  expect(updated.user.id).toBe(workspace.user.id);
-  expect(updated.user.guest).toBe(false);
-  expect(updated.user.quota).toBe(10 * 1024 ** 3);
   const viewer = await playwright.request.newContext({
     baseURL: process.env.TEST_BASE_URL || "http://localhost:3001",
   });

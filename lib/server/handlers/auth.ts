@@ -10,7 +10,7 @@ import { query } from "@/lib/server/db";
 import { fail } from "@/lib/server/errors";
 import { body, json } from "@/lib/server/http";
 import { rateLimit } from "@/lib/server/rate-limit";
-import { seedWorkspace } from "@/lib/server/seed";
+import { ACCOUNT_STORAGE_QUOTA } from "@/lib/storage-policy";
 import { validateEmail, validateName } from "@/lib/server/validation";
 import { randomUUID } from "node:crypto";
 
@@ -28,7 +28,7 @@ export async function handleAuth(
   if (id === "guest") {
     const existing = await currentUser();
     if (existing) return json({ user: existing });
-    // Guest workspaces are isolated by an HttpOnly session and bounded to 100 MB.
+    // Guests can explore the workspace, but cannot upload or create storage objects.
     await rateLimit(
       "guest:" +
         (request.headers.get("x-forwarded-for")?.split(",")[0] || "local"),
@@ -37,9 +37,8 @@ export async function handleAuth(
     const userId = randomUUID();
     const [row] = await query(
       "INSERT INTO filehub.users (id,name,guest,quota) VALUES ($1,$2,true,$3) RETURNING *",
-      [userId, "Alex Morgan", 100 * 1024 * 1024],
+      [userId, "Guest", ACCOUNT_STORAGE_QUOTA],
     );
-    await seedWorkspace(userId);
     await setSession(userId);
     return json({ user: safeUser(row) });
   }
@@ -74,11 +73,11 @@ export async function handleAuth(
     const [row] = guest?.guest
       ? await query(
           "UPDATE filehub.users SET name=$1,email=$2,password=$3,guest=false,quota=$4 WHERE id=$5 RETURNING *",
-          [name, email, password, 10 * 1024 ** 3, userId],
+          [name, email, password, ACCOUNT_STORAGE_QUOTA, userId],
         )
       : await query(
           "INSERT INTO filehub.users (id,name,email,password,guest,quota) VALUES ($1,$2,$3,$4,false,$5) RETURNING *",
-          [userId, name, email, password, 10 * 1024 ** 3],
+          [userId, name, email, password, ACCOUNT_STORAGE_QUOTA],
         );
     await setSession(userId);
     return json({ user: safeUser(row) });

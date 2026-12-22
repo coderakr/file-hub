@@ -9,9 +9,12 @@ const client = new pg.Client({
 try {
   await client.connect();
   await client.query("BEGIN");
-  await client.query(
-    await readFile(new URL("../db/001-initial.sql", import.meta.url), "utf8"),
-  );
+  // These migrations are idempotent and safe to reapply on existing installations.
+  for (const migration of ["001-initial.sql", "002-storage-quota.sql"]) {
+    await client.query(
+      await readFile(new URL(`../db/${migration}`, import.meta.url), "utf8"),
+    );
+  }
   await client.query("COMMIT");
   console.log("Filehub schema migrated.");
 } catch (error) {

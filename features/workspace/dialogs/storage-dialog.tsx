@@ -81,7 +81,7 @@ export function StorageDialog() {
                   openModal("auth");
                 }}
               >
-                Get 10 GB free <ArrowRight size={15} />
+                Get 100 MB free <ArrowRight size={15} />
               </button>
             )}
           </div>

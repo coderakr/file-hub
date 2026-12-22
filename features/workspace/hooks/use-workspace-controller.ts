@@ -1,5 +1,6 @@
 import type { Modal, View } from "@/features/workspace/types";
 import { api } from "@/lib/client/api";
+import { ACCOUNT_STORAGE_QUOTA } from "@/lib/storage-policy";
 import { type Category, type FileItem } from "@/lib/types";
 import {
   useCallback,
@@ -66,6 +67,10 @@ export function useWorkspaceController() {
     return () => document.removeEventListener("click", close);
   }, [menu]);
   const openModal = (name: Modal, file?: FileItem) => {
+    if (name === "upload" && (!workspace || workspace.user.guest)) {
+      setAuthMode("login");
+      name = "auth";
+    }
     setModal(name);
     setError("");
     setMenu(null);
@@ -139,7 +144,7 @@ export function useWorkspaceController() {
   const activeFolder = workspace?.folders.find((f) => f.id === folder);
   const heading = activeFolder?.name || view;
   const used = workspace?.used || 0;
-  const quota = workspace?.user.quota || 100 * 1024 * 1024;
+  const quota = workspace?.user.quota || ACCOUNT_STORAGE_QUOTA;
   const percentage = Math.min(100, (used / quota) * 100);
   const download = async (file: FileItem) => {
     try {
@@ -154,7 +159,11 @@ export function useWorkspaceController() {
     }
   };
   const { jobs, setJobs, fileInput, uploadFiles } = useFileUploads({
-    connected: !!workspace,
+    canUpload: !!workspace && !workspace.user.guest,
+    onSignInRequired: () => {
+      openModal("upload");
+      notify("Sign in or create an account to upload files.");
+    },
     folder,
     onStart: () => setModal(null),
     refresh,

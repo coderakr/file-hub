@@ -3,7 +3,8 @@ import { useRef, useState } from "react";
 import type { UploadJob } from "../types";
 
 type Options = {
-  connected: boolean;
+  canUpload: boolean;
+  onSignInRequired: () => void;
   folder: string | null;
   onStart: () => void;
   refresh: () => Promise<void>;
@@ -11,7 +12,8 @@ type Options = {
 };
 
 export function useFileUploads({
-  connected,
+  canUpload,
+  onSignInRequired,
   folder,
   onStart,
   refresh,
@@ -23,7 +25,11 @@ export function useFileUploads({
 
   async function uploadFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
-    if (!connected) return notify("Your workspace is still connecting.");
+    if (!canUpload) {
+      if (fileInput.current) fileInput.current.value = "";
+      onSignInRequired();
+      return;
+    }
     if (uploading.current)
       return notify("Wait for the current uploads to finish.");
     uploading.current = true;

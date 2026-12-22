@@ -1,4 +1,5 @@
 import { categoryOf, type User } from "@/lib/types";
+import { storageQuota } from "@/lib/storage-policy";
 import {
   MAX_FILE_SIZE,
   UPLOAD_LIFETIME_MS,
@@ -34,11 +35,42 @@ type Upload = {
   status: string;
 };
 
+function requireUploadAccount(user: User) {
+  if (user.guest) fail(403, "Sign in or create an account to upload files.");
+}
+
+/** Keep quota decisions serialized, including uploads reserved before a limit change. */
+async function checkStorageQuota(
+  client: PoolClient,
+  userId: string,
+  additionalBytes = 0,
+) {
+  const [owner] = await query(
+    "SELECT quota FROM filehub.users WHERE id=$1 FOR UPDATE",
+    [userId],
+    client,
+  );
+  const [usage] = await query(
+    `SELECT (SELECT COALESCE(SUM(size),0) FROM filehub.files WHERE user_id=$1)
+          + (SELECT COALESCE(SUM(size),0) FROM filehub.uploads WHERE user_id=$1) AS total`,
+    [userId],
+    client,
+  );
+  if (Number(usage.total) + additionalBytes > storageQuota(Number(owner.quota)))
+    fail(
+      413,
+      "Storage limit reached. Delete files from trash or cancel pending uploads to free up space.",
+    );
+}
+
 export async function startUpload(user: User, data: Record<string, unknown>) {
+  requireUploadAccount(user);
   const name = validateName(data.name);
   const size = Number(data.size);
-  if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_FILE_SIZE)
-    fail(400, "Choose a file between 1 byte and 1 GB.");
+  if (!Number.isSafeInteger(size) || size <= 0)
+    fail(400, "Choose a file with a valid, nonzero size.");
+  if (size > MAX_FILE_SIZE)
+    fail(413, "Files must fit within your 100 MB storage limit.");
   const mime =
     typeof data.mime === "string" &&
     data.mime.length < 200 &&
@@ -61,24 +93,7 @@ export async function startUpload(user: User, data: Record<string, unknown>) {
 
   // Serialize reservations per owner so concurrent uploads cannot exceed quota.
   await transaction(async (client) => {
-    const [owner] = await query(
-      "SELECT quota FROM filehub.users WHERE id=$1 FOR UPDATE",
-      [user.id],
-      client,
-    );
-    const [usage] = await query(
-      `
-      SELECT (SELECT COALESCE(SUM(size),0) FROM filehub.files WHERE user_id=$1)
-           + (SELECT COALESCE(SUM(size),0) FROM filehub.uploads WHERE user_id=$1) AS total
-    `,
-      [user.id],
-      client,
-    );
-    if (Number(usage.total) + size > Number(owner.quota))
-      fail(
-        413,
-        "Storage limit reached. Delete files from trash to free up space.",
-      );
+    await checkStorageQuota(client, user.id, size);
     await query(
       `INSERT INTO filehub.uploads (id,user_id,name,size,mime,folder,object_key,created)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -122,9 +137,11 @@ function requirePending(
 }
 
 export async function authorizePart(user: User, id: string, part: number) {
+  requireUploadAccount(user);
   return transaction(async (client) => {
     const upload = await lockedUpload(client, id, user.id);
     requirePending(upload);
+    await checkStorageQuota(client, user.id);
     const size = Number(upload.size);
     if (!Number.isInteger(part) || part < 1 || part > partCount(size))
       fail(400, "Invalid upload part.");
@@ -141,6 +158,7 @@ export async function authorizePart(user: User, id: string, part: number) {
 }
 
 export async function finishUpload(user: User, id: string) {
+  requireUploadAccount(user);
   return transaction(async (client) => {
     // Hold the row lock across storage calls. Completion, cancellation and cleanup
     // cannot race, and a crashed request releases the lock automatically.
@@ -154,6 +172,7 @@ export async function finishUpload(user: User, id: string) {
       if (existing.length) return { ok: true }; // Safe retry after a lost response.
     }
     requirePending(upload);
+    await checkStorageQuota(client, user.id);
     const expected = Number(upload.size);
     let storedSize = await objectSize(upload.object_key);
     // Recover if S3 completed but the previous database transaction did not commit.

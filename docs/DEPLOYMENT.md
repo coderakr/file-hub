@@ -1,6 +1,6 @@
 # Deploy Filehub to Vercel Hobby
 
-The updated app uploads file parts **directly from the browser to private Neon/S3 storage**. Vercel receives small JSON requests to authorize, complete, and cancel uploads. Downloads also go directly to storage through signed URLs. You do not need Pro, 4 GB function memory, or `VERCEL_SUPPORT_LARGE_REQUEST_BODY` for this upload flow. The app keeps a 1 GiB per-file limit and uses 5 MiB parts.
+The updated app uploads file parts **directly from the browser to private Neon/S3 storage**. Vercel receives small JSON requests to authorize, complete, and cancel uploads. Downloads also go directly to storage through signed URLs. You do not need Pro, 4 GB function memory, or `VERCEL_SUPPORT_LARGE_REQUEST_BODY` for this upload flow. Signed-in accounts have 100 MB (100 MiB) of total storage and use 5 MiB upload parts. Guests cannot upload.
 
 Vercel's [default function request limit](https://vercel.com/docs/functions/limitations) remains 4.5 MB. Database/storage usage is billed or limited separately by your provider. Check [Hobby plan eligibility and allowances](https://vercel.com/docs/plans/hobby) for your intended use.
 
@@ -20,7 +20,19 @@ Apply the schema once, before the first deployment:
 node --env-file=.env.production.local scripts/migrate.mjs
 ```
 
-The command uses `DATABASE_URL_DIRECT`, falling back to `DATABASE_URL`. Explicit `--env-file` values take precedence over local development values. Later deployments do not need to run the same initial migration in every Vercel build.
+The command uses `DATABASE_URL_DIRECT`, falling back to `DATABASE_URL`. Explicit `--env-file` values take precedence over local development values. Run this command when applying a new database migration, rather than in every Vercel build. The current migrations are idempotent.
+
+### Updating an existing deployment to the 100 MB limit
+
+Push the updated source to your production Git branch and wait for the new Vercel deployment. The server immediately caps old 10 GiB quotas at 100 MiB, blocks guest upload creation/signing/completion, and stops creating sample objects for new guests.
+
+To persist the smaller quotas in the production database, run locally with your production connection strings:
+
+```bash
+node --env-file=.env.production.local scripts/migrate.mjs
+```
+
+`002-storage-quota.sql` lowers quotas above 104857600 bytes and preserves smaller limits. It does not delete files. Accounts already above the cap can still access and delete their files, but cannot upload more until their stored files and pending reservations fit. Old pending uploads above the cap cannot be signed or completed; cancellation and scheduled cleanup remain available. Previously issued storage URLs can remain valid for up to five minutes; guest completion is blocked by the new server. Existing guest files are not automatically deleted.
 
 ## 2. Commit and import the project
 

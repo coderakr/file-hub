@@ -122,7 +122,7 @@ export function AuthDialog() {
             </button>
             <p className="form-footnote">
               {authMode === "register"
-                ? "10 GB of space. Your demo files come with you."
+                ? "100 MB of storage. Sign in to upload and share your files."
                 : "A private, secure space for your everyday essentials."}
             </p>
           </form>

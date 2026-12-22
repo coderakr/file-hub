@@ -77,8 +77,8 @@ export function AccountDialog() {
           {workspace?.user.guest ? (
             <div className="account-cta">
               <p>
-                Keep your files, unlock 10 GB, and collaborate. This demo
-                session lasts 7 days.
+                Create an account or sign in to upload files. Every account
+                includes 100 MB of storage.
               </p>
               <button
                 className="button primary-button"

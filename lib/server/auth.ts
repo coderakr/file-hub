@@ -1,4 +1,5 @@
 import type { User } from "@/lib/types";
+import { storageQuota } from "@/lib/storage-policy";
 import { cookies } from "next/headers";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
@@ -13,7 +14,7 @@ export function safeUser(row: Record<string, unknown>): User {
     name: String(row.name),
     email: row.email ? String(row.email) : null,
     guest: Boolean(row.guest),
-    quota: Number(row.quota),
+    quota: storageQuota(Number(row.quota)),
   };
 }
 export async function currentUser(): Promise<User | null> {

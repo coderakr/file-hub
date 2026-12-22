@@ -21,8 +21,9 @@ export function HelpDialog() {
             <div>
               <h3>Bring your ideas along</h3>
               <p>
-                Drag files anywhere on the page, or choose Upload files. Large
-                files transfer in smaller, retryable parts.
+                Sign in, then drag files onto the page or choose Upload files.
+                Each account has 100 MB of storage. Large files transfer in
+                smaller, retryable parts.
               </p>
             </div>
           </div>
